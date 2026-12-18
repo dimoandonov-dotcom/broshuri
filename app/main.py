@@ -438,19 +438,19 @@ def checks(it: dict, kind: str) -> list[str]:
     if not it.get("code"):
         out.append("Няма наш код - артикулът не е намерен в Мистрал по баркода. "
                    "Потърси го по име в полето „Намери в Мистрал“ отдолу или напиши кода в „Наш код“.")
-    avg = n("avg_delivery")   # само средната покупна цена от Мистрал
+    avg = md   # последната покупна цена в Мистрал (най-новата доставка)
     if reg and avg:
         net = avg / (1 + vat / 100)
         diff = (reg / avg - 1) * 100
         if vat and abs(reg - net) / net < 0.06:
-            out.append(f"Редовната цена {reg:.4f} изглежда БЕЗ ДДС (средна покупна без ДДС {net:.4f}). "
+            out.append(f"Редовната цена {reg:.4f} изглежда БЕЗ ДДС (последна покупна без ДДС {net:.4f}). "
                        f"С ДДС {vat:.0f}% е {reg * (1 + vat / 100):.4f}.")
         elif abs(diff) > 1:
-            out.append(f"РАЗМИНАВАНЕ: в бланката редовната е {reg:.4f}, а средната покупна в Мистрал е {avg:.4f} "
+            out.append(f"РАЗМИНАВАНЕ: в бланката редовната е {reg:.4f}, а последната покупна в Мистрал е {avg:.4f} "
                        f"({diff:+.1f}%)." + (" Доставчикът е вдигнал цената или бланката е грешна - проверете." if diff > 0
                                              else " Проверете бланката."))
         if kind != "comp" and promo is not None and promo >= avg * 0.995 and diff > 1:
-            out.append(f"Промо доставната {promo:.4f} не е под средната покупна {avg:.4f} - реално няма отстъпка за брошурата.")
+            out.append(f"Промо доставната {promo:.4f} не е под последната покупна {avg:.4f} - реално няма отстъпка за брошурата.")
     if base is not None and reg is not None and base + 1e-6 < reg:
         out.append("Базовата цена е по-ниска от редовната доставна.")
     if kind != "comp" and promo is not None and reg is not None and promo > reg + 1e-6:
