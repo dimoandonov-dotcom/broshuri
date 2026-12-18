@@ -844,6 +844,19 @@ async def columns(table: str, code: int | None = None, user: dict = Depends(need
     return await run_in_threadpool(run)
 
 
+@app.get("/api/admin/material")
+async def adm_material(code: int, region: str = "varna", user: dict = Depends(need())):
+    """Редовете на артикула в MATERIAL по обекти (средна/последна покупна) - за проверка, само админ."""
+    def run():
+        with mistral.connect(region) as conn:
+            cur = conn.cursor()
+            cur.execute("""SELECT m.LOCATIONID AS loc, m.STORAGEID AS st, m.QTY AS q, m.AVGDELIVERYPRICE AS ap,
+                                  m.AVGDELIVERYPRICEWOTAX AS apn, m.LASTDELIVERYPRICE AS lp, m.LASTDELIVERYDATE AS ld, m.MATERIAL AS n
+                           FROM MATERIAL m WITH (NOLOCK) WHERE m.MATERIALCODE = %s ORDER BY m.LASTDELIVERYDATE DESC""", (code,))
+            return [{k: str(v) for k, v in r.items()} for r in cur.fetchall()]
+    return await run_in_threadpool(run)
+
+
 @app.get("/api/admin/deliveries")
 async def adm_deliveries(code: int, days: int = 120, user: dict = Depends(need())):
     def run():
