@@ -86,6 +86,11 @@ h1 span{color:var(--pen)}
 .asenbox s{opacity:.6}
 input.asen-ed{background:#fff4d6!important;border-color:#e8b400!important}
 textarea.need{border:2px solid var(--bad)!important;background:var(--bad-soft)}
+.selbar{display:flex;align-items:center;gap:10px;padding:4px 2px}
+.selbar label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.selrow{display:flex;align-items:center;gap:8px}.selrow>a{flex:1;min-width:0}
+.selrow input,.selbar input{width:20px;height:20px;flex:none;cursor:pointer}
+.btn.danger{background:var(--bad);color:#fff;border-color:var(--bad)}
 .autotag{font-size:.62rem;color:var(--bad);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
 .save{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:5;box-shadow:0 6px 24px rgba(0,0,0,.18)}
 .tour-hole{position:fixed;z-index:40;border-radius:12px;box-shadow:0 0 0 4px var(--pen),0 0 0 9999px rgba(20,18,16,.62);pointer-events:none;transition:all .35s cubic-bezier(.3,.9,.3,1)}
@@ -232,14 +237,24 @@ async function renderList(){
   <div class="chips">${(asen?[["asen","За мен"],["back","Върнати на офиса"],["prep","При офиса"],["sent","Изпратени"],["all","Всички"]]
       :[["prep","Подготовка"],["asen","При Асен"],["back","Върнати от Асен"],["sent","Изпратени"],["all","Всички"]])
     .map(([k,l])=>`<button class="chip" data-f="${k}" aria-pressed="${FILTER===k}">${l} · ${cnt(k)}</button>`).join("")}</div>
-  <div class="list">${shown.map(x=>`<a class="card row-f" href="#f${x.id}" ${x.urgent&&x.stage!=="sent"?'style="border:2px solid var(--bad)"':""}><div class="g">
+  ${isOffice()&&shown.length?`<div class="selbar"><label><input type="checkbox" id="selall"> Избери всички</label><span class="sp"></span><button class="btn" id="delsel" disabled>Изтрий избраните</button></div>`:""}
+  <div class="list">${shown.map(x=>`${isOffice()?`<div class="selrow"><input type="checkbox" class="sel" data-sel="${x.id}" aria-label="Избери">`:""}<a class="card row-f" href="#f${x.id}" ${x.urgent&&x.stage!=="sent"?'style="border:2px solid var(--bad)"':""}><div class="g">
       <div class="nm">${esc(x.supplier||"Без име на доставчик")}</div>
       <div class="muted">${x.kind==="comp"?"Компенсация":"Брошура"}${x.brochure_no?" № "+esc(x.brochure_no):""} · ${x.n_items} арт. · ${dt(x.promo_from)}–${dt(x.promo_to)}${x.has_warn?" · ⚠":""}${x.source==="email"?" · имейл":""}</div></div>
-      ${x.urgent&&x.stage!=="sent"?`<span class="badge urg">🔴 СПЕШНО</span>`:""}<span class="badge ${STG[x.stage][1]}">${STG[x.stage][0]}</span><span class="badge ${ST[x.status][1]}">${ST[x.status][0]}</span></a>`).join("")
+      ${x.urgent&&x.stage!=="sent"?`<span class="badge urg">🔴 СПЕШНО</span>`:""}<span class="badge ${STG[x.stage][1]}">${STG[x.stage][0]}</span><span class="badge ${ST[x.status][1]}">${ST[x.status][0]}</span></a>${isOffice()?"</div>":""}`).join("")
     ||`<div class="card muted">Няма бланки тук.</div>`}</div>`;
   drawPush().then(()=>maybeTour("list"));setBadge(cnt(asen?"asen":"back"));
   $("#lo").onclick=async()=>{await post("/api/logout",{});ME=null;renderLogin()};
   app.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{FILTER=b.dataset.f;renderList()});
+  if($("#delsel")){
+    const boxes=[...app.querySelectorAll(".sel")], btn=$("#delsel");let armed=false;
+    const upd=()=>{const n=boxes.filter(b=>b.checked).length;armed=false;btn.disabled=!n;btn.classList.toggle("danger",false);btn.textContent=n?`Изтрий избраните (${n})`:"Изтрий избраните";$("#selall").checked=n&&n===boxes.length};
+    boxes.forEach(b=>b.onchange=upd);
+    $("#selall").onchange=e=>{boxes.forEach(b=>b.checked=e.target.checked);upd()};
+    btn.onclick=async()=>{const ids=boxes.filter(b=>b.checked).map(b=>+b.dataset.sel);if(!ids.length)return;
+      if(!armed){armed=true;btn.classList.add("danger");btn.textContent=`Сигурна ли си? Натисни пак - ${ids.length} бланки`;return}
+      btn.disabled=true;try{const r=await post("/api/bulk-delete",{ids});toast(`Изтрити: ${r.deleted}`)}catch(e){toast(e.message)}renderList()};
+  }
   if(isOffice()){
     const d=$("#drop"),fi=$("#fi");
     fi.onchange=()=>upload(fi.files);
@@ -301,12 +316,13 @@ function itemHTML(it,kind){
       <div class="fld"><label data-h="promo">Промо дост. <i class="q">?</i></label><input data-k="promo" class="${ae("promo")}" inputmode="decimal" value="${pv(it.promo)}"></div>
       ${asen||it.code?"":`<div class="fld"><label data-h="code">Наш код <i class="q">?</i></label><input data-k="code" inputmode="numeric" value=""></div>`}
     </div>`;
-  const asenInfo=(it.buy_reg!=null||it.buy_promo!=null)?`<div class="prices">${it.buy_reg!=null?`<span data-h="buyreg">Редовно купуваме <b class="${it.reg!=null&&it.reg>it.buy_reg*1.01?"g-bad":""}">${f(it.buy_reg,4)}</b>${it.buy_prev!=null?` <span class="g-bad">от ${dt(it.buy_from)}, преди ${f(it.buy_prev,4)}</span>`:""}</span>`:""}${it.buy_promo!=null?`<span data-h="buypromo">На промо купувахме <b>${f(it.buy_promo,4)}</b> (${esc(it.buy_promo_period||"")})</span>`:""}</div>`:"";
+  const avgLine=it.avg_delivery!=null?`<span data-h="avgdel">Средна покупна (Мистрал) <b class="${it.reg!=null&&Math.abs(it.reg/it.avg_delivery-1)>0.01?"g-bad":"g-ok"}">${f(it.avg_delivery,4)}</b></span>`:"";
+  const asenInfo=avgLine?`<div class="prices">${avgLine}</div>`:"";
   const supLine=`<div class="prices">${kind==="comp"?`<span>Компенсация <b>${f(it.comp,3)}</b>/бр.</span>`:""}
       <span>База <b>${f(it.base,4)}</b></span><span>Т.О. <b>${it.to_pct!=null?f(it.to_pct,1)+"%":"—"}</b></span>
       <span>Редовна <b>${f(it.reg,4)}</b></span><span>Д.Т.О. <b class="${it.dto_pct?"g-ok":"g-bad"}">${it.dto_pct!=null?f(it.dto_pct,1)+"%":"няма"}</b></span>
       <span>Промо дост. <b>${f(it.promo,4)}</b></span>
-      ${it.buy_reg!=null?`<span>Редовно купуваме <b class="${it.reg!=null&&it.reg>it.buy_reg*1.01?"g-bad":""}">${f(it.buy_reg,4)}</b></span>`:""}${it.buy_promo!=null?`<span>На промо купувахме <b>${f(it.buy_promo,4)}</b> (${esc(it.buy_promo_period||"")})</span>`:""}</div>`;
+      </div>`;
   const k=it.kzp, blocked=k&&k.activations&&k.activations.length;
   const kz=k?`<div class="kzpbar" data-h="kzp"><span class="kzptag">КЗП</span>
       <span>${esc(k.category||"")}${k.perishable?" · малотраен (15 дни)":""}</span>
@@ -321,7 +337,7 @@ function itemHTML(it,kind){
     ${aeBox}${asen?buyer+`<div class="prices">${fund}</div><div class="grp">Доставчик · с ДДС · можеш да поправиш, ако е грешно</div>`+supEntry+asenInfo:`
     <div class="grp">Доставчик · цени ${NET?"<u>без</u>":"с"} ДДС${it.vat!=null?` · ДДС ${f(it.vat,0)}%`:""}${it.reg_src?` · редовна от: ${esc(it.reg_src)}`:""}</div>
     ${supEntry}
-    ${!isOffice()?"":`<div class="info">${it.buy_reg!=null?`<span data-h="buyreg">Редовно купуваме по <b class="${it.reg!=null&&it.reg>it.buy_reg*1.01?"g-bad":"g-ok"}">${f(it.buy_reg,4)}</b>${it.buy_prev!=null?` <span class="g-bad">от ${dt(it.buy_from)}, преди ${f(it.buy_prev,4)}</span>`:""}</span>`:""}${it.buy_promo!=null?`<span data-h="buypromo">На промо сме купували по <b>${f(it.buy_promo,4)}</b> · ${esc(it.buy_promo_period||"")}</span>`:""}${it.avg_delivery!=null?`<span data-h="avgdel">Средна (Мистрал) <b>${f(it.avg_delivery,4)}</b></span>`:""}${it.m_delivery!=null?`<span>Последна доставка <b>${f(it.m_delivery,4)}</b>${it.m_delivery_date?` · ${dt(it.m_delivery_date)}`:""}</span>`:""}${it.prev_reg!=null?`<span>Предишна бланка <b>${f(it.prev_reg,4)}</b> · ${dt(it.prev_at)}</span>`:""}</div>
+    ${!isOffice()?"":`<div class="info">${avgLine}</div>
     <div class="rowtools">${it.code?`<button type="button" class="lnk" data-tgl="${it.id}" data-mode="set">Смени артикула</button>`:""}<button type="button" class="lnk" data-tgl="${it.id}" data-mode="add">+ Още артикул със същите цени</button><button type="button" class="lnk g-bad" data-delrow="${it.id}">Махни реда</button></div>
     <div class="find" id="fw-${it.id}" ${it.code?"hidden":""}><label class="grp" for="fs-${it.id}" id="fl-${it.id}">Намери в Мистрал</label>
       <input class="inp search" id="fs-${it.id}" data-find="${it.id}" data-mode="set" type="search" placeholder="Име, код или баркод - напр. ${esc((it.name||"").split(/\s+/).slice(0,2).join(" ").toLowerCase())}" autocomplete="off">
@@ -503,7 +519,7 @@ const HELP={
  asenedit:["Асен промени","Асен е поправил цена на доставчика (база, Т.О., редовна, Д.Т.О. или промо доставна). Зачеркнатото е какво е било, удебеленото - новото. Променените полета светят в жълто. Всичко останало (редовна, промо доставна, надценка, проверки) е преизчислено автоматично, а бланката 6Б за доставчика излиза с новите цени. Новата цена се запомня и за следващата бланка на доставчика."],
  buyreg:["Редовно купуваме по","Цената, на която реално купуваме артикула извън брошурите - медиана на доставките в Мистрал за последните 120 дни, без периодите на брошурите (от 7 дни преди до 7 дни след тях). Ако доставчикът е сменил цената скоро (доставките от последната седмица се различават с над 2% от по-старите), се показва новата цена и до нея „от ДД.ММ, преди X“. С нея се сравнява редовната доставна в бланката: ако бланката е с над 1% по-висока - „ВДИГНАТА ЦЕНА“.","Линдт вафла: редовно 4,14 €"],
  buypromo:["На промо сме купували по","Цената, на която сме купували по време на последната брошура на артикула (от доставките в Мистрал). Сравни я с промо доставната, която дава доставчикът сега.","Линдт вафла: на промо 3,724 € · 01.10–16.10.26"],
- avgdel:["Средна покупна цена","Средната цена, на която реално купуваме артикула (от Мистрал, с ДДС - медиана по магазините, заредени последните 90 дни). Ако редовната доставна в бланката е по-висока с над 1%, значи доставчикът е вдигнал договорената цена - излиза в червено „ВДИГНАТА ЦЕНА“.","Хляб България: средна 0,8500 €"],
+ avgdel:["Средна покупна (Мистрал)","Средната покупна цена на артикула в Мистрал, с ДДС - по магазините, които са го зареждали последните 90 дни. Сравнява се само с редовната доставна от бланката: ако се различават с над 1%, редът светва в червено. Внимание: в картата на артикула в Мистрал се вижда цената само за обекта, в който си влязла - ако там артикулът не е зареждан отдавна, цената е стара.","Бланка 1,8725 / средна 1,5914 → +17,7% - провери"],
  kzp:["КЗП","Артикулите от списъка на КЗП (файлът в папка КЗП в Drive) светят в синьо. За тях:<br>1. Надценката в промоцията не може да е по-голяма от регулярната - може да е равна или по-малка. Системата показва най-високата позволена промо цена.<br>2. Ако артикулът е бил на каквато и да е активация в последните 30 дни преди началото на брошурата (15 дни за кисело мляко, прясно мляко и хляб) - не може да влезе в брошурата и свети в червено.","Регулярна надценка 25,2% → промо надценка най-много 25,2%"],
  shelf:["Рафт сега","Цената, на която артикулът се продава в магазина днес. Идва от Мистрал (основната ценова листа).","Bolgare Мерло: 4,20 €"],
  approved:["Промо рафт","Цената в брошурата - тя е решението на Асен. Пише се с ДДС, както ще е на етикета.","4,20 € → 3,36 €"],

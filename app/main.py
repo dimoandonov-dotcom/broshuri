@@ -435,36 +435,22 @@ def checks(it: dict, kind: str) -> list[str]:
         calc = base * (1 - float(it["to_pct"]) / 100)
         if abs(calc - reg) > max(0.005, calc * 0.005):
             out.append(f"Редовната доставна {reg:.4f} не отговаря на базова − Т.О. = {calc:.4f}. Проверете бланката на доставчика.")
-    pv = it.get("prev_reg")
-    if pv and reg is not None and abs(reg - pv) / pv > 0.01:
-        out.append(f"Редовната доставна {reg:.4f} е {'по-висока' if reg > pv else 'по-ниска'} с {abs(reg / pv - 1) * 100:.1f}% "
-                   f"от предишната бланка на доставчика ({pv:.4f}, {it['prev_at'][8:10]}.{it['prev_at'][5:7]}).")
     if not it.get("code"):
         out.append("Няма наш код - артикулът не е намерен в Мистрал по баркода. "
                    "Потърси го по име в полето „Намери в Мистрал“ отдолу или напиши кода в „Наш код“.")
-    avg = n("buy_reg") or n("avg_delivery") or md
+    avg = n("avg_delivery")   # само средната покупна цена от Мистрал
     if reg and avg:
         net = avg / (1 + vat / 100)
         diff = (reg / avg - 1) * 100
-        if abs(reg - net) / net < 0.06 and vat:
+        if vat and abs(reg - net) / net < 0.06:
             out.append(f"Редовната цена {reg:.4f} изглежда БЕЗ ДДС (средна покупна без ДДС {net:.4f}). "
                        f"С ДДС {vat:.0f}% е {reg * (1 + vat / 100):.4f}.")
-        bp = n("buy_prev")
-        if bp and it.get("buy_reg") and abs(n("buy_reg") / bp - 1) > 0.02:
-            ch = (n("buy_reg") / bp - 1) * 100
-            fr = it.get("buy_from")
-            fr = f"{fr:%d.%m}" if hasattr(fr, "strftime") else (str(fr)[8:10] + "." + str(fr)[5:7] if fr else "")
-            out.append(f"{'ВДИГНАТА' if ch > 0 else 'НАМАЛЕНА'} ЦЕНА от {fr}: купувахме по {bp:.4f}, сега купуваме по "
-                       f"{n('buy_reg'):.4f} ({ch:+.1f}%)."
-                       + (" Бланката е с новата цена." if abs(diff) <= 1 else ""))
-        if abs(reg - net) / net < 0.06 and vat:
-            pass
-        elif diff > 1:
-            out.append(f"ВДИГНАТА ЦЕНА: в бланката редовната е {reg:.4f}, а "
-                       f"{'редовно купуваме по' if it.get('buy_reg') else 'средната ни покупна цена в Мистрал е'} "
-                       f"{avg:.4f} (+{diff:.1f}%). Доставчикът е вдигнал договорената цена - проверете.")
-        elif diff < -10:
-            out.append(f"Редовната цена {reg:.4f} е с {abs(diff):.0f}% под покупната ({avg:.4f}) - проверете дали е вярна.")
+        elif abs(diff) > 1:
+            out.append(f"РАЗМИНАВАНЕ: в бланката редовната е {reg:.4f}, а средната покупна в Мистрал е {avg:.4f} "
+                       f"({diff:+.1f}%)." + (" Доставчикът е вдигнал цената или бланката е грешна - проверете." if diff > 0
+                                             else " Проверете бланката."))
+        if kind != "comp" and promo is not None and promo >= avg * 0.995 and diff > 1:
+            out.append(f"Промо доставната {promo:.4f} не е под средната покупна {avg:.4f} - реално няма отстъпка за брошурата.")
     if base is not None and reg is not None and base + 1e-6 < reg:
         out.append("Базовата цена е по-ниска от редовната доставна.")
     if kind != "comp" and promo is not None and reg is not None and promo > reg + 1e-6:
@@ -739,6 +725,20 @@ def return_to_office(fid: int, user: dict = Depends(need("approver"))):
 def mark_sent(fid: int, user: dict = Depends(need("office"))):
     db.q("UPDATE forms SET sent_at=now(), sent_by=:u WHERE id=:id", u=user["user"], id=fid)
     return get_form(fid, user)
+
+
+class DelIds(BaseModel):
+    ids: list[int]
+
+
+@app.post("/api/bulk-delete")
+def delete_forms(p: DelIds, user: dict = Depends(need("office"))):
+    ids = [int(i) for i in p.ids][:500]
+    if not ids:
+        return {"deleted": 0}
+    db.q("DELETE FROM items WHERE form_id = ANY(:i)", i=ids)
+    db.q("DELETE FROM forms WHERE id = ANY(:i)", i=ids)
+    return {"deleted": len(ids)}
 
 
 @app.delete("/api/forms/{fid}")
